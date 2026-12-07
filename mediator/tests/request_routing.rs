@@ -1,14 +1,18 @@
 use std::any::Any;
-use std::future::{Future, poll_fn};
+use std::future::{Future, pending, poll_fn};
 use std::panic;
 use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
+use futures_lite::future::{block_on, race};
+use futures_timer::Delay;
 use mediator::integrations::InMemoryTransport;
 use mediator::{
     AsyncEntryTransport, Broker, EntryTransport, MessageName, RequestHandler, message,
-    request_handler,
+    message_handler, request_handler,
 };
 
 #[message("GreetingRequest")]
@@ -69,17 +73,16 @@ fn routes_requests_to_registered_handlers_by_message_name() {
         })
         .expect("the request should reach the greeting handler");
     assert_eq!(greeting.message_name(), "Reply");
+    let greeting = greeting
+        .as_any()
+        .downcast_ref::<Reply>()
+        .expect("the response should preserve its concrete type");
+    assert_eq!(greeting.0, "Hello, Sam");
 
     let status = broker
-        .handle_request::<StatusRequest, Reply>(StatusRequest)
+        .request::<StatusRequest, Reply>(StatusRequest)
         .expect("the request should reach the status handler");
-    for (response, expected) in [(greeting, "Hello, Sam"), (status, "Ready")] {
-        let reply = response
-            .as_any()
-            .downcast_ref::<Reply>()
-            .expect("the response should preserve its concrete type");
-        assert_eq!(reply.0, expected);
-    }
+    assert_eq!(status.0, "Ready");
 
     let missing = broker.handle_request::<UnregisteredRequest, Reply>(UnregisteredRequest);
     assert_eq!(
@@ -132,6 +135,106 @@ fn async_requests_can_overlap_through_the_same_transport() {
         panic!("the invalid greeting should complete with its handler error");
     };
     assert_eq!(error, "Name is required");
+}
+
+#[test]
+fn async_deadline_cancels_the_pending_handler() {
+    #[message]
+    struct WaitingRequest {
+        started: Arc<AtomicBool>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl Drop for WaitingRequest {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[request_handler(WaitingHandler, WaitingRequest, Reply)]
+    async fn wait(&self, request: Arc<WaitingRequest>) -> Result<Arc<Reply>, String> {
+        request.started.store(true, Ordering::SeqCst);
+        pending().await
+    }
+
+    let mut transport = InMemoryTransport::new();
+    transport.register_async_request_handler(Arc::new(WaitingHandler {}));
+    let mut broker = Broker::new();
+    broker.register_async_exit_transport(Arc::new(transport));
+
+    let started = Arc::new(AtomicBool::new(false));
+    let dropped = Arc::new(AtomicBool::new(false));
+    let request = WaitingRequest {
+        started: started.clone(),
+        dropped: dropped.clone(),
+    };
+    let deadline =
+        broker.handle_request_async_with_timeout::<_, Reply>(request, Duration::from_millis(100));
+    let result = block_on(race(deadline, async {
+        Delay::new(Duration::from_secs(5)).await;
+        panic!("the request deadline did not wake the executor");
+    }));
+
+    assert_eq!(
+        result.err().as_deref(),
+        Some("Request timed out after 100ms")
+    );
+    assert!(started.load(Ordering::SeqCst));
+    assert!(dropped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn sends_to_one_handler_and_publishes_to_all_subscribers() {
+    #[message]
+    struct Notice<T> {
+        age: T,
+        deliveries: Arc<Mutex<Vec<u8>>>,
+    }
+
+    #[message_handler(Recorder, Notice)]
+    fn record(&self, notice: Arc<Notice<u8>>) -> Result<(), String> {
+        notice.deliveries.lock().unwrap().push(notice.age);
+        Ok(())
+    }
+
+    #[message_handler(AsyncRecorder, "Notice")]
+    async fn record(&self, notice: Arc<Notice<u8>>) -> Result<(), String> {
+        Recorder {}.record(notice)
+    }
+
+    #[message_handler(FailingSubscriber, Notice)]
+    async fn reject(&self, _: Arc<Notice<u8>>) -> Result<(), String> {
+        Err("subscriber failed".to_owned())
+    }
+
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let notice = |age: u8| Notice {
+        age,
+        deliveries: deliveries.clone(),
+    };
+    let mut transport = InMemoryTransport::new();
+    transport.register_message_handler(Arc::new(Recorder {}));
+    transport.subscribe(Arc::new(Recorder {}));
+    transport.subscribe(Arc::new(Recorder {}));
+    let mut broker = broker_with_transport(Arc::new(Mutex::new(transport)));
+
+    let mut async_transport = InMemoryTransport::new();
+    async_transport.register_async_message_handler(Arc::new(AsyncRecorder {}));
+    async_transport.subscribe_async(Arc::new(FailingSubscriber {}));
+    async_transport.subscribe_async(Arc::new(AsyncRecorder {}));
+    async_transport.subscribe_async(Arc::new(AsyncRecorder {}));
+    broker.register_async_exit_transport(Arc::new(async_transport));
+
+    broker.send(notice(42)).expect("sync send");
+    broker.publish(notice(43)).expect("sync publish");
+    block_on(async {
+        broker.send_async(notice(44)).await.expect("async send");
+        assert_eq!(
+            broker.publish_async(notice(45)).await,
+            Err("subscriber failed".to_owned())
+        );
+    });
+    assert_eq!(*deliveries.lock().unwrap(), [42, 43, 43, 44, 45, 45]);
 }
 
 #[test]

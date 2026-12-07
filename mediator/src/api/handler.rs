@@ -15,3 +15,13 @@ pub type RequestFuture<'a> =
 pub trait AsyncRequestHandler: MessageName {
     fn handle_request_async(&self, request: Arc<dyn MessageName>) -> RequestFuture<'_>;
 }
+
+pub trait MessageHandler: MessageName {
+    fn handle_message(&self, message: Arc<dyn MessageName>) -> Result<(), String>;
+}
+
+pub type DeliveryFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
+
+pub trait AsyncMessageHandler: MessageName {
+    fn handle_message_async(&self, message: Arc<dyn MessageName>) -> DeliveryFuture<'_>;
+}

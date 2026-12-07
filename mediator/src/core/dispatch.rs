@@ -34,6 +34,28 @@ where
     validate_response(handler(request).await?, response_name)
 }
 
+#[doc(hidden)]
+pub fn __handle_typed_message<TMessage: MessageName>(
+    message: Arc<dyn MessageName>,
+    message_name: &str,
+    handler: impl FnOnce(Arc<TMessage>) -> Result<(), String>,
+) -> Result<(), String> {
+    handler(downcast_message(message, message_name)?)
+}
+
+#[doc(hidden)]
+pub async fn __handle_typed_message_async<TMessage, F>(
+    message: Arc<dyn MessageName>,
+    message_name: &str,
+    handler: impl FnOnce(Arc<TMessage>) -> F,
+) -> Result<(), String>
+where
+    TMessage: MessageName,
+    F: Future<Output = Result<(), String>> + Send,
+{
+    handler(downcast_message(message, message_name)?).await
+}
+
 fn downcast_request<TRequest: MessageName>(
     request: Arc<dyn MessageName>,
     request_name: &str,
@@ -47,6 +69,21 @@ fn downcast_request<TRequest: MessageName>(
     request
         .downcast_arc::<TRequest>()
         .ok_or_else(|| format!("Request message `{request_name}` has an unexpected Rust type"))
+}
+
+fn downcast_message<TMessage: MessageName>(
+    message: Arc<dyn MessageName>,
+    message_name: &str,
+) -> Result<Arc<TMessage>, String> {
+    let actual_name = message.message_name();
+    if actual_name != message_name {
+        return Err(format!(
+            "Expected message `{message_name}`, got `{actual_name}`"
+        ));
+    }
+    message
+        .downcast_arc::<TMessage>()
+        .ok_or_else(|| format!("Message `{message_name}` has an unexpected Rust type"))
 }
 
 fn validate_response(

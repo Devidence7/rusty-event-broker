@@ -4,5 +4,17 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 
+[features]
+rabbitmq = ["dep:futures-lite", "dep:lapin", "dep:serde", "dep:serde_json"]
+
 [dependencies]
+futures-lite = { version = "2.7", optional = true }
+futures-timer = "3.0.4"
+futures-util = { version = "0.3.32", default-features = false, features = ["std"] }
+lapin = { version = "3.7.2", default-features = false, features = ["default-runtime", "native-tls"], optional = true }
 mediator_macros = { path = "mediator_macros" }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+futures-lite = "2.7"
