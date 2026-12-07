@@ -1,9 +1,15 @@
 use std::any::Any;
+use std::future::{Future, poll_fn};
 use std::panic;
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use mediator::integrations::InMemoryTransport;
-use mediator::{Broker, EntryTransport, MessageName, RequestHandler, message, request_handler};
+use mediator::{
+    AsyncEntryTransport, Broker, EntryTransport, MessageName, RequestHandler, message,
+    request_handler,
+};
 
 #[message("GreetingRequest")]
 struct GreetingRequest {
@@ -80,6 +86,52 @@ fn routes_requests_to_registered_handlers_by_message_name() {
         missing.err().as_deref(),
         Some("No transport found for message: UnregisteredRequest")
     );
+}
+
+#[test]
+fn async_requests_can_overlap_through_the_same_transport() {
+    #[request_handler(AsyncGreetingHandler, "GreetingRequest", "Reply")]
+    async fn handle_request(&self, request: Arc<GreetingRequest>) -> Result<Arc<Reply>, String> {
+        let mut yielded = false;
+        poll_fn(|context| {
+            if yielded {
+                Poll::Ready(())
+            } else {
+                yielded = true;
+                context.waker().wake_by_ref();
+                Poll::Pending
+            }
+        })
+        .await;
+        GreetingHandler {}.handle_request(request)
+    }
+
+    let mut transport = InMemoryTransport::new();
+    transport.register_async_request_handler(Arc::new(AsyncGreetingHandler {}));
+    let mut broker = Broker::new();
+    broker.register_async_exit_transport(Arc::new(transport));
+
+    let mut greeting = pin!(broker.handle_request_async::<_, Reply>(GreetingRequest {
+        name: "Sam".to_owned(),
+    }));
+    let mut empty_name = pin!(broker.handle_request_async::<_, Reply>(GreetingRequest {
+        name: String::new(),
+    }));
+    drop(broker);
+
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(greeting.as_mut().poll(&mut context).is_pending());
+    assert!(empty_name.as_mut().poll(&mut context).is_pending());
+
+    let Poll::Ready(Ok(reply)) = greeting.poll(&mut context) else {
+        panic!("the greeting should complete with its typed response");
+    };
+    assert_eq!(reply.0, "Hello, Sam");
+
+    let Poll::Ready(Err(error)) = empty_name.poll(&mut context) else {
+        panic!("the invalid greeting should complete with its handler error");
+    };
+    assert_eq!(error, "Name is required");
 }
 
 #[test]

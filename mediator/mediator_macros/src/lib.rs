@@ -50,10 +50,10 @@ pub fn request_handler(args: TokenStream, input: TokenStream) -> TokenStream {
     let has_shared_receiver = signature
         .receiver()
         .is_some_and(|receiver| matches!(receiver.kind, ReceiverKind::Reference(_, _, None)));
-    if !has_shared_receiver || signature.inputs.len() != 2 || signature.asyncness.is_some() {
+    if !has_shared_receiver || signature.inputs.len() != 2 {
         return syn::Error::new_spanned(
             signature,
-            "expected a synchronous function with &self and one request argument",
+            "expected a function with &self and one request argument",
         )
         .into_compile_error()
         .into();
@@ -64,6 +64,37 @@ pub fn request_handler(args: TokenStream, input: TokenStream) -> TokenStream {
             .into();
     };
 
+    let handler_impl = if signature.asyncness.is_some() {
+        quote! {
+            impl #mediator::AsyncRequestHandler for #handler {
+                fn handle_request_async(
+                    &self,
+                    request: ::std::sync::Arc<dyn #mediator::MessageName>,
+                ) -> #mediator::RequestFuture<'_> {
+                    ::std::boxed::Box::pin(#mediator::__handle_typed_request_async(
+                        request, #request_name, #response_name, |request| Self::#method(self, request),
+                    ))
+                }
+            }
+        }
+    } else {
+        quote! {
+            impl #mediator::RequestHandler for #handler {
+                fn handle_request(
+                    &self,
+                    request: ::std::sync::Arc<dyn #mediator::MessageName>,
+                ) -> ::std::result::Result<
+                    ::std::sync::Arc<dyn #mediator::MessageName>,
+                    ::std::string::String,
+                > {
+                    #mediator::__handle_typed_request(request, #request_name, #response_name, |request| {
+                        Self::#method(self, request)
+                    })
+                }
+            }
+        }
+    };
+
     quote! {
         #[#mediator::message(#request_name)]
         #visibility struct #handler {}
@@ -72,19 +103,7 @@ pub fn request_handler(args: TokenStream, input: TokenStream) -> TokenStream {
             #function
         }
 
-        impl #mediator::RequestHandler for #handler {
-            fn handle_request(
-                &self,
-                request: ::std::sync::Arc<dyn #mediator::MessageName>,
-            ) -> ::std::result::Result<
-                ::std::sync::Arc<dyn #mediator::MessageName>,
-                ::std::string::String,
-            > {
-                #mediator::__handle_typed_request(request, #request_name, #response_name, |request| {
-                    Self::#method(self, request)
-                })
-            }
-        }
+        #handler_impl
     }
     .into()
 }
