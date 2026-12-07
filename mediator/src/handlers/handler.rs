@@ -4,5 +4,5 @@ use crate::MessageName;
 
 pub trait RequestHandler: MessageName {
     fn handle_request(&self, request: Arc<dyn MessageName>)
-        -> Result<Arc<dyn MessageName>, String>;
+    -> Result<Arc<dyn MessageName>, String>;
 }

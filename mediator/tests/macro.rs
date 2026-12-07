@@ -1,7 +1,5 @@
-// tests/attribute_macro.rs
-
-use mediator::*;
-use mediator_macros::*;
+use mediator::MessageName;
+use mediator_macros::message;
 
 #[message(TestMessage)]
 struct TestMessage {
@@ -18,8 +16,10 @@ fn test_message() {
 }
 
 #[test]
-fn test_message_any_method() {
-    let msg = TestMessage { a: 1, b: 2 };
-    assert_eq!(msg.as_any().downcast_ref::<TestMessage>().unwrap().a, 1);
-    assert_eq!(msg.as_any().downcast_ref::<TestMessage>().unwrap().b, 2);
+fn message_name_can_be_a_string_literal() {
+    #[mediator::message("app.greet")]
+    struct Greeting;
+
+    assert_eq!(Greeting.message_name(), "app.greet");
+    assert!(Greeting.as_any().is::<Greeting>());
 }

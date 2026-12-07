@@ -1,9 +1,8 @@
 [package]
 name = "mediator"
 version = "0.1.0"
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition = "2024"
+rust-version = "1.85"
 
 [dependencies]
-mediator_macros = { path = "./mediator_macros" }
+mediator_macros = { path = "mediator_macros" }

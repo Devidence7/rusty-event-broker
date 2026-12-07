@@ -1,8 +1,11 @@
-#![feature(lazy_cell)]
+use std::panic;
+use std::sync::{Arc, Mutex};
 
-use mediator::Broker;
+use mediator::{Broker, InMemoryTransport};
 
-use crate::common::full_scenario::requests::*;
+use crate::common::full_scenario::requests::{
+    A1Request, A2Request, B1Request, GenericResponse, NoTransportRequest,
+};
 
 mod common;
 
@@ -29,7 +32,7 @@ fn multiple_transports_test() {
             .downcast_ref::<GenericResponse>()
             .unwrap()
             .data,
-        "A1RequestHandler: A1RequestName"
+        "A1RequestHandler: A1RequestName (something is 10)"
     );
 
     let a2_response_result = broker.handle_request::<A2Request, GenericResponse>(a2_request);
@@ -65,5 +68,34 @@ fn multiple_transports_test() {
     assert_eq!(
         no_transport_response,
         "No transport found for message: NoTransportRequestName"
+    );
+}
+
+#[test]
+fn request_without_exit_transport_returns_error() {
+    let response = Broker::new().handle_request::<A2Request, GenericResponse>(A2Request {});
+
+    assert_eq!(
+        response.err().expect("a missing transport should fail"),
+        "No exit transport registered for message: A2RequestName"
+    );
+}
+
+#[test]
+fn request_with_poisoned_exit_transport_returns_error() {
+    let transport = Arc::new(Mutex::new(InMemoryTransport::new()));
+    let result = panic::catch_unwind(|| {
+        let _guard = transport.lock().expect("transport should start unpoisoned");
+        panic!("poison the transport mutex");
+    });
+    assert!(result.is_err());
+
+    let mut broker = Broker::new();
+    broker.register_exit_transport(transport);
+    let response = broker.handle_request::<A2Request, GenericResponse>(A2Request {});
+
+    assert_eq!(
+        response.err().expect("a poisoned transport should fail"),
+        "Exit transport lock is poisoned"
     );
 }

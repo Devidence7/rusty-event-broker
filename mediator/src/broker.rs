@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::{EntryTransport, ExitTransport, MessageName};
 
+#[derive(Default)]
 pub struct Broker {
     exit_transports: Vec<Arc<Mutex<dyn ExitTransport>>>,
     entry_transports: Vec<Arc<Mutex<dyn EntryTransport>>>,
@@ -9,10 +10,7 @@ pub struct Broker {
 
 impl Broker {
     pub fn new() -> Self {
-        Self {
-            exit_transports: Vec::new(),
-            entry_transports: Vec::new(),
-        }
+        Self::default()
     }
 
     pub fn register_exit_transport(&mut self, transport: Arc<Mutex<dyn ExitTransport>>) {
@@ -23,6 +21,10 @@ impl Broker {
         self.entry_transports.push(transport);
     }
 
+    #[allow(
+        clippy::extra_unused_lifetimes,
+        reason = "Preserve the lifetime parameter accepted by existing callers"
+    )]
     pub fn handle_request<'a, TRequest, TResponse>(
         &self,
         request: TRequest,
@@ -31,18 +33,15 @@ impl Broker {
         TRequest: MessageName + 'static,
         TResponse: MessageName + 'static,
     {
-        // TODO: Find exit transport that can handle request
-        let transport = self.exit_transports[0].clone();
-
-        // Tranform Transport into ExitTransport
-        let exit_transport = transport as Arc<Mutex<dyn ExitTransport>>;
-
-        // Create a let binding for the response object
-        let response = {
-            let request = Arc::new(request);
-            exit_transport.lock().unwrap().request(request)?
-        };
-
-        return Ok(response);
+        let transport = self.exit_transports.first().ok_or_else(|| {
+            format!(
+                "No exit transport registered for message: {}",
+                request.message_name()
+            )
+        })?;
+        let transport = transport
+            .lock()
+            .map_err(|_| "Exit transport lock is poisoned".to_owned())?;
+        transport.request(Arc::new(request))
     }
 }

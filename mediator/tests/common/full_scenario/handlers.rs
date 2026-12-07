@@ -19,7 +19,12 @@ impl RequestHandler for A1RequestHandler {
             .expect("Request is not an A1Request");
 
         Ok(Arc::new(GenericResponse {
-            data: format!("A1RequestHandler: {}", request.message_name()),
+            data: format!(
+                "A1RequestHandler: {} ({} is {})",
+                request.message_name(),
+                request.name,
+                request.age
+            ),
         }))
     }
 }
