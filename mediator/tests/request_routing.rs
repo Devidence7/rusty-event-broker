@@ -2,10 +2,8 @@ use std::any::Any;
 use std::panic;
 use std::sync::{Arc, Mutex};
 
-use mediator::{
-    Broker, EntryTransport, InMemoryTransport, MessageName, RequestHandler, message,
-    request_handler,
-};
+use mediator::integrations::InMemoryTransport;
+use mediator::{Broker, EntryTransport, MessageName, RequestHandler, message, request_handler};
 
 #[message("GreetingRequest")]
 struct GreetingRequest {

@@ -1,15 +1,12 @@
 extern crate self as mediator;
 
-mod broker;
-mod events;
-mod handlers;
-mod transports;
+mod api;
+mod core;
+pub mod integrations;
 
-pub use broker::Broker;
-pub use events::message::MessageName;
+pub use api::{EntryTransport, ExitTransport, MessageName, RequestHandler};
 #[doc(hidden)]
-pub use handlers::handler::__handle_typed_request;
-pub use handlers::handler::RequestHandler;
+pub use core::__handle_typed_request;
+pub use core::Broker;
+pub use integrations::InMemoryTransport;
 pub use mediator_macros::{message, request_handler};
-pub use transports::in_memory::InMemoryTransport;
-pub use transports::transport::{EntryTransport, ExitTransport};

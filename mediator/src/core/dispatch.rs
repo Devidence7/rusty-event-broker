@@ -1,11 +1,6 @@
 use std::sync::Arc;
 
-use crate::MessageName;
-
-pub trait RequestHandler: MessageName {
-    fn handle_request(&self, request: Arc<dyn MessageName>)
-    -> Result<Arc<dyn MessageName>, String>;
-}
+use crate::api::MessageName;
 
 #[doc(hidden)]
 pub fn __handle_typed_request<TRequest, TResponse>(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{MessageName, RequestHandler};
+use super::{MessageName, RequestHandler};
 
 pub trait ExitTransport {
     fn request(&self, request: Arc<dyn MessageName>) -> Result<Arc<dyn MessageName>, String>;

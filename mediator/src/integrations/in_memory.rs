@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{EntryTransport, ExitTransport, MessageName, RequestHandler};
+use crate::api::{EntryTransport, ExitTransport, MessageName, RequestHandler};
 
 #[derive(Default)]
 pub struct InMemoryTransport {

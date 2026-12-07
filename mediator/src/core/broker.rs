@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use crate::{EntryTransport, ExitTransport, MessageName};
+use crate::api::{EntryTransport, ExitTransport, MessageName};
 
 #[derive(Default)]
 pub struct Broker {
