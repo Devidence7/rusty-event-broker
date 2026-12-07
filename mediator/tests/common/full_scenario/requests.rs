@@ -1,4 +1,3 @@
-use mediator::MessageName;
 use mediator_macros::message;
 
 #[message(A1RequestName)]

@@ -37,14 +37,18 @@ fn handle_request(&self, request: Arc<A1Request>) -> Result<Arc<A1Response>, Str
 Add your transports and your message handlers.
 
 ```rust
+use std::sync::{Arc, Mutex};
+
+use mediator::{Broker, EntryTransport, InMemoryTransport};
+
 let mut broker = Broker::new();
+let mut in_memory_transport = InMemoryTransport::new();
 
-let in_memory_transport = Arc::new(InMemoryTransport::new());
+in_memory_transport.register_request_handler(Arc::new(A1RequestHandler {}));
+in_memory_transport.register_request_handler(Arc::new(A2RequestHandler {}));
+in_memory_transport.register_request_handler(Arc::new(B1RequestHandler {}));
 
-in_memory_transport.register_request_handler(A1RequestHandler {});
-in_memory_transport.register_request_handler(A2RequestHandler {});
-in_memory_transport.register_request_handler(B1RequestHandler {});
-
+let in_memory_transport = Arc::new(Mutex::new(in_memory_transport));
 broker.register_exit_transport(in_memory_transport.clone());
 broker.register_entry_transport(in_memory_transport);
 ```
